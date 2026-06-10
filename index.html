@@ -1,0 +1,284 @@
+
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Nunito:wght@700;800;900&display=swap');
+*{box-sizing:border-box;margin:0;padding:0}
+#gw{font-family:'Nunito',sans-serif;background:#160825;border-radius:18px;border:2px solid #6030a8;padding:12px;display:flex;flex-direction:column;gap:8px}
+#hud{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.hp{background:#24103c;border-radius:8px;border:1.5px solid #6030a8;padding:4px 12px;font-size:12px;font-weight:800;color:#d090ff}
+.hp span{color:#ff80d0}
+#cv{border-radius:12px;display:block;cursor:none}
+#mb{background:#24103c;border-radius:8px;border:1.5px solid #6030a8;padding:6px 14px;font-size:12px;font-weight:700;color:#d090ff;text-align:center}
+#brow{display:flex;gap:8px;justify-content:center}
+.gb{background:#5010a0;border:none;border-radius:9px;padding:7px 20px;font-family:'Nunito',sans-serif;font-size:12px;font-weight:800;color:#ffccff;cursor:pointer}
+.gb:hover{background:#7020c0}
+</style>
+<h2 style="position:absolute;left:-9999px">Cute maze monster game</h2>
+<div id="gw">
+  <div id="hud">
+    <div class="hp">HP <span id="hhp">5</span>/5</div>
+    <div class="hp">Score <span id="hsc">0</span></div>
+    <div class="hp">Level <span id="hlv">1</span></div>
+    <div class="hp">Slain <span id="hkl">0</span></div>
+    <div class="hp" id="hsp" style="color:#c070ff">Spell <span id="hspv" style="color:#ff80d0">Ready!</span></div>
+  </div>
+  <canvas id="cv" width="656" height="456"></canvas>
+  <div id="mb">Move mouse in the maze — hero follows! Click or press Spell to cast!</div>
+  <div id="brow">
+    <button class="gb" id="bng">New Game</button>
+    <button class="gb" id="bsp">Cast Spell!</button>
+  </div>
+</div>
+<script>
+const CV=document.getElementById('cv'),CX=CV.getContext('2d');
+const W=656,H=456,TS=40,COLS=Math.floor(W/TS),ROWS=Math.floor(H/TS);
+let maze=[],monsters=[],parts=[],gems=[],state='idle';
+let hx=TS*1.5,hy=TS*1.5,mx=W/2,my=H/2;
+let hp=5,sc=0,lv=1,kl=0,spcd=0,inv=0,sk=0,skY=0,wt=0,lt=0,lvUp=0;
+
+function gm(){
+  maze=[];
+  for(let r=0;r<ROWS;r++){maze.push([]);for(let c=0;c<COLS;c++)maze[r].push(1);}
+  function cv2(r,c){
+    maze[r][c]=0;
+    [[0,2],[2,0],[0,-2],[-2,0]].sort(()=>Math.random()-.5).forEach(([dr,dc])=>{
+      const nr=r+dr,nc=c+dc;
+      if(nr>0&&nr<ROWS-1&&nc>0&&nc<COLS-1&&maze[nr][nc]){maze[r+dr/2][c+dc/2]=0;cv2(nr,nc);}
+    });
+  }
+  cv2(1,1);
+  maze[1][1]=0;maze[ROWS-2][COLS-2]=0;
+}
+function wall(px,py,r){
+  r=r||7;
+  for(const[ox,oy]of[[-r,-r],[r,-r],[-r,r],[r,r],[0,0]]){
+    const c=Math.floor((px+ox)/TS),row=Math.floor((py+oy)/TS);
+    if(row<0||row>=ROWS||c<0||c>=COLS||maze[row][c])return true;
+  }
+  return false;
+}
+function open(r,c){return r>0&&r<ROWS-1&&c>0&&c<COLS-1&&!maze[r][c];}
+function spawn(){
+  monsters=[];
+  const n=3+lv*2;let t=0;
+  while(monsters.length<n&&t++<600){
+    const r=1+Math.floor(Math.random()*(ROWS-2)),c=1+Math.floor(Math.random()*(COLS-2));
+    if(!open(r,c))continue;
+    const ex=c*TS+TS/2,ey=r*TS+TS/2;
+    if(Math.hypot(ex-hx,ey-hy)<130)continue;
+    const tp=['slime','ghost','goblin'][Math.floor(Math.random()*3)];
+    const mhp=tp==='goblin'?2:1;
+    monsters.push({x:ex,y:ey,hp:mhp,mhp,tp,w:0,fo:Math.random()*6.28,at:0,bl:0});
+  }
+}
+function spawnG(){
+  gems=[];
+  for(let i=0;i<5;i++){
+    let t=0;
+    while(t++<300){
+      const r=1+Math.floor(Math.random()*(ROWS-2)),c=1+Math.floor(Math.random()*(COLS-2));
+      if(!open(r,c))continue;
+      gems.push({x:c*TS+TS/2,y:r*TS+TS/2,tp:Math.random()<.4?'hp':'gem',b:Math.random()*6.28});
+      break;
+    }
+  }
+}
+function pt(x,y,col,txt){
+  for(let i=0;i<8;i++)parts.push({x,y,vx:(Math.random()-.5)*5,vy:(Math.random()-2.5)*3,l:1,col,s:3+Math.random()*4,tp:'s'});
+  if(txt)parts.push({x,y,vx:0,vy:-1.5,l:1.5,col,txt,tp:'t'});
+}
+function doSpell(){
+  if(spcd>0||state!=='play')return;
+  spcd=300;pt(hx,hy,'#cc80ff','SPELL!');sk=8;skY=8;
+  monsters.forEach(m=>{
+    if(Math.hypot(m.x-hx,m.y-hy)<110){m.hp--;m.bl=20;pt(m.x,m.y,'#ff80ff','');if(m.hp<=0)kill(m);}
+  });
+  monsters=monsters.filter(m=>m.hp>0);
+}
+function kill(m){
+  kl++;sc+=10*lv;pt(m.x,m.y,'#ffcc00','+'+10*lv);
+  const c=m.tp==='slime'?'#80ff80':m.tp==='ghost'?'#80c0ff':'#ff8040';
+  for(let i=0;i<10;i++)parts.push({x:m.x,y:m.y,vx:(Math.random()-.5)*7,vy:(Math.random()-.5)*7,l:1,col:c,s:4+Math.random()*5,tp:'s'});
+  document.getElementById('hkl').textContent=kl;
+}
+function ng(){
+  hp=5;sc=0;lv=1;kl=0;spcd=0;inv=0;parts=[];wt=0;lvUp=0;
+  hx=TS*1.5;hy=TS*1.5;state='play';
+  gm();spawn();spawnG();
+  document.getElementById('mb').textContent='Move mouse to guide hero! Fight monsters! Click to cast spell!';
+  document.getElementById('hhp').textContent=5;
+  document.getElementById('hsc').textContent=0;
+  document.getElementById('hlv').textContent=1;
+  document.getElementById('hkl').textContent=0;
+}
+function upd(dt){
+  if(state!=='play')return;
+  wt+=dt;
+  const ang=Math.atan2(my-hy,mx-hx);
+  const spd=3.5,ddx=mx-hx,ddy=my-hy,dd=Math.hypot(ddx,ddy);
+  if(dd>4){
+    const nx=ddx/dd*spd,ny=ddy/dd*spd;
+    if(!wall(hx+nx,hy,7))hx+=nx;
+    if(!wall(hx,hy+ny,7))hy+=ny;
+  }
+  if(inv>0)inv-=dt;
+  if(spcd>0){spcd-=dt;const sv=spcd>0?Math.ceil(spcd/60)+'s':'Ready!';document.getElementById('hspv').textContent=sv;}
+  if(sk>0){sk*=.85;if(sk<.4)sk=0;}
+  if(skY>0){skY*=.85;if(skY<.4)skY=0;}
+  monsters.forEach(m=>{
+    m.w+=dt;m.fo+=dt*.003;if(m.at>0)m.at-=dt;if(m.bl>0)m.bl-=dt;
+    const dx=hx-m.x,dy=hy-m.y,di=Math.hypot(dx,dy);
+    if(di>TS*.5){
+      const s=(m.tp==='goblin'?1.8:m.tp==='ghost'?1.3:1)*(1+lv*.08);
+      const nx=dx/di*s,ny=dy/di*s;
+      if(m.tp==='ghost'){m.x+=nx;m.y+=ny;}
+      else{if(!wall(m.x+nx,m.y,9))m.x+=nx;if(!wall(m.x,m.y+ny,9))m.y+=ny;}
+    }
+    if(di<TS*.65&&m.at<=0&&inv<=0){
+      hp--;m.at=90;inv=110;sk=9;skY=9;pt(hx,hy,'#ff4040','-1');
+      document.getElementById('hhp').textContent=Math.max(0,hp);
+      if(hp<=0){state='over';document.getElementById('mb').textContent='Game over! Score: '+sc+' — Click New Game to retry!';}
+    }
+    if(di<TS*.42&&m.at<=0){m.hp--;m.bl=15;m.at=60;sc+=2;if(m.hp<=0)kill(m);}
+  });
+  monsters=monsters.filter(m=>m.hp>0);
+  if(!monsters.length&&state==='play'){
+    lv++;lvUp=150;gm();spawn();spawnG();hx=TS*1.5;hy=TS*1.5;
+    document.getElementById('hlv').textContent=lv;
+    pt(W/2,H/2,'#ffcc00','Level '+lv+'!');
+  }
+  if(lvUp>0)lvUp-=dt;
+  gems.forEach((g,i)=>{
+    g.b+=dt*.005;
+    if(Math.hypot(g.x-hx,g.y-hy)<20){
+      if(g.tp==='hp'){hp=Math.min(5,hp+1);pt(g.x,g.y,'#ff80a0','+HP');}
+      else{sc+=5*lv;pt(g.x,g.y,'#80ffff','+'+5*lv);}
+      gems.splice(i,1);
+      document.getElementById('hhp').textContent=hp;
+    }
+  });
+  if(!gems.length)spawnG();
+  for(let i=parts.length-1;i>=0;i--){
+    const p=parts[i];p.x+=p.vx;p.y+=p.vy;if(p.tp==='s')p.vy+=.18;
+    p.l-=dt*.016;if(p.l<=0)parts.splice(i,1);
+  }
+  document.getElementById('hsc').textContent=sc;
+}
+
+function dHero(x,y,ang){
+  CX.save();CX.translate(x,y);CX.rotate(ang+Math.PI/2);
+  const b=Math.sin(wt*.007)*2.5;CX.translate(0,b);
+  CX.fillStyle='#f5c27a';CX.beginPath();CX.arc(0,-13,11,0,6.28);CX.fill();
+  CX.fillStyle='#ff6699';CX.beginPath();CX.ellipse(0,-21,9,6,0,Math.PI,6.28);CX.fill();
+  CX.fillStyle='#60b8ef';CX.fillRect(-9,-4,18,17);
+  CX.fillStyle='#f5c27a';CX.fillRect(-15,-3,6,13);CX.fillRect(9,-3,6,13);
+  CX.fillStyle='#4888c8';CX.fillRect(-7,13,6,13);CX.fillRect(1,13,6,13);
+  CX.fillStyle='#1c1c1c';CX.beginPath();CX.arc(-4,-14,2.5,0,6.28);CX.fill();
+  CX.beginPath();CX.arc(4,-14,2.5,0,6.28);CX.fill();
+  CX.strokeStyle='#901040';CX.lineWidth=1.5;CX.beginPath();CX.arc(0,-9,4,.1,Math.PI-.1);CX.stroke();
+  const sw=5+Math.sin(wt*.004)*3;
+  CX.fillStyle='#c8c8ff';CX.fillRect(9,-3,sw,3);
+  CX.fillStyle='#e0e0ff';CX.fillRect(9+sw-3,-7,4,7);
+  CX.restore();
+}
+function dMon(m){
+  CX.save();
+  CX.translate(m.x,m.y+(m.tp==='ghost'?Math.sin(m.fo)*5:0));
+  if(m.bl>0&&Math.floor(m.bl/4)%2)CX.globalAlpha=.35;
+  if(m.tp==='slime'){
+    const sq=Math.sin(m.w*.007)*3;
+    CX.fillStyle='#58d858';CX.beginPath();CX.ellipse(0,0,15+sq,13-sq*.5,0,0,6.28);CX.fill();
+    CX.fillStyle='#38b038';for(let i=0;i<3;i++){CX.beginPath();CX.ellipse(-7+i*7,-9,3,4,0,0,6.28);CX.fill();}
+    CX.fillStyle='#fff';CX.beginPath();CX.arc(-5,-2,4,0,6.28);CX.fill();CX.beginPath();CX.arc(5,-2,4,0,6.28);CX.fill();
+    CX.fillStyle='#181818';CX.beginPath();CX.arc(-5,-2,2,0,6.28);CX.fill();CX.beginPath();CX.arc(5,-2,2,0,6.28);CX.fill();
+    CX.strokeStyle='#1c5c1c';CX.lineWidth=1.5;CX.beginPath();CX.arc(0,3,4,.15,Math.PI-.15);CX.stroke();
+  }else if(m.tp==='ghost'){
+    CX.fillStyle='#98b8ff';CX.beginPath();CX.arc(0,-4,13,Math.PI,0);
+    CX.lineTo(13,7);CX.quadraticCurveTo(9,13,5,7);CX.quadraticCurveTo(2,13,0,7);CX.quadraticCurveTo(-2,13,-5,7);CX.quadraticCurveTo(-9,13,-13,7);CX.closePath();CX.fill();
+    CX.fillStyle='#fff';CX.beginPath();CX.arc(-5,-4,5,0,6.28);CX.fill();CX.beginPath();CX.arc(5,-4,5,0,6.28);CX.fill();
+    CX.fillStyle='#2030c0';CX.beginPath();CX.arc(-5,-4,2.5,0,6.28);CX.fill();CX.beginPath();CX.arc(5,-4,2.5,0,6.28);CX.fill();
+    CX.fillStyle='#98b8ff';CX.beginPath();CX.arc(-5,-4,1,0,6.28);CX.fill();CX.beginPath();CX.arc(5,-4,1,0,6.28);CX.fill();
+  }else{
+    CX.fillStyle='#c06018';CX.fillRect(-11,-15,22,22);
+    CX.fillStyle='#904808';CX.fillRect(-15,-13,5,13);CX.fillRect(10,-13,5,13);
+    CX.fillStyle='#e89830';CX.fillRect(-9,-21,18,9);
+    CX.fillStyle='#c06018';CX.beginPath();CX.moveTo(-9,-21);CX.lineTo(-13,-30);CX.lineTo(-5,-23);CX.closePath();CX.fill();
+    CX.beginPath();CX.moveTo(9,-21);CX.lineTo(13,-30);CX.lineTo(5,-23);CX.closePath();CX.fill();
+    CX.fillStyle='#fff';CX.beginPath();CX.arc(-4,-12,4,0,6.28);CX.fill();CX.beginPath();CX.arc(4,-12,4,0,6.28);CX.fill();
+    CX.fillStyle='#bb0000';CX.beginPath();CX.arc(-4,-12,2,0,6.28);CX.fill();CX.beginPath();CX.arc(4,-12,2,0,6.28);CX.fill();
+    CX.fillStyle='#ffe080';CX.fillRect(-6,1,4,4);CX.fillRect(2,1,4,4);
+    if(m.mhp>1){CX.fillStyle='#400';CX.fillRect(-10,16,20,4);CX.fillStyle='#e04040';CX.fillRect(-10,16,20*(m.hp/m.mhp),4);}
+  }
+  CX.globalAlpha=1;CX.restore();
+}
+function dGem(g){
+  const b=Math.sin(g.b)*4;
+  CX.save();CX.translate(g.x,g.y+b);
+  if(g.tp==='gem'){
+    CX.fillStyle='#38e8e8';CX.beginPath();CX.moveTo(0,-12);CX.lineTo(9,-2);CX.lineTo(0,9);CX.lineTo(-9,-2);CX.closePath();CX.fill();
+    CX.fillStyle='#90ffff';CX.beginPath();CX.moveTo(0,-12);CX.lineTo(4,-4);CX.lineTo(0,-2);CX.lineTo(-4,-4);CX.closePath();CX.fill();
+  }else{
+    CX.fillStyle='#ff4088';
+    CX.beginPath();CX.moveTo(0,8);CX.bezierCurveTo(-13,-4,-15,-13,-7,-13);CX.bezierCurveTo(-2,-13,0,-7,0,-7);CX.bezierCurveTo(0,-7,2,-13,7,-13);CX.bezierCurveTo(15,-13,13,-4,0,8);CX.fill();
+    CX.fillStyle='#ff80b0';CX.beginPath();CX.ellipse(-3,-8,2,4,-.4,0,6.28);CX.fill();
+  }
+  CX.restore();
+}
+
+function draw(ts){
+  const dt=Math.min(ts-lt,50);lt=ts;
+  upd(dt);
+  CX.clearRect(0,0,W,H);
+  CX.save();
+  const ox=Math.sin(Date.now()*.11)*sk*.3,oy=Math.sin(Date.now()*.13)*skY*.3;
+  CX.translate(ox,oy);
+  CX.fillStyle='#0c0518';CX.fillRect(0,0,W,H);
+  for(let r=0;r<ROWS;r++){
+    for(let c=0;c<COLS;c++){
+      const wx=c*TS,wy=r*TS;
+      if(maze[r][c]){
+        CX.fillStyle='#280848';CX.fillRect(wx,wy,TS,TS);
+        CX.strokeStyle='#481478';CX.lineWidth=.8;CX.strokeRect(wx,wy,TS,TS);
+        CX.fillStyle='#381060';CX.fillRect(wx+2,wy+2,4,4);CX.fillRect(wx+TS-6,wy+TS-6,4,4);
+      }else{
+        CX.fillStyle=(r+c)%2?'#18062e':'#1e0838';CX.fillRect(wx,wy,TS,TS);
+      }
+    }
+  }
+  CX.fillStyle='#00ffaa';CX.fillRect((COLS-2)*TS+4,(ROWS-2)*TS+4,TS-8,TS-8);
+  CX.fillStyle='#003';CX.font='bold 10px Nunito,sans-serif';CX.textAlign='center';CX.fillText('EXIT',(COLS-2)*TS+TS/2,(ROWS-2)*TS+TS/2+4);
+  gems.forEach(g=>dGem(g));
+  monsters.forEach(m=>dMon(m));
+  const ang=Math.atan2(my-hy,mx-hx);
+  if(!(inv>0&&Math.floor(inv/8)%2))dHero(hx,hy,ang);
+  parts.forEach(p=>{
+    CX.globalAlpha=Math.max(0,p.l*.8);
+    if(p.tp==='t'){CX.fillStyle=p.col;CX.font='bold 13px Nunito,sans-serif';CX.textAlign='center';CX.fillText(p.txt,p.x,p.y);}
+    else{CX.fillStyle=p.col;CX.beginPath();CX.arc(p.x,p.y,p.s*Math.max(0,p.l),0,6.28);CX.fill();}
+    CX.globalAlpha=1;
+  });
+  if(lvUp>0){
+    CX.fillStyle='rgba(80,0,140,.6)';CX.fillRect(0,H/2-28,W,56);
+    CX.fillStyle='#ffcc00';CX.font='bold 26px Nunito,sans-serif';CX.textAlign='center';CX.fillText('Level '+lv+'  !!',W/2,H/2+8);
+  }
+  if(state==='idle'){
+    CX.fillStyle='rgba(8,2,24,.82)';CX.fillRect(0,0,W,H);
+    CX.fillStyle='#d070ff';CX.font='bold 30px Nunito,sans-serif';CX.textAlign='center';CX.fillText('Maze Monsters!',W/2,H/2-32);
+    CX.fillStyle='#b090d8';CX.font='bold 15px Nunito,sans-serif';CX.fillText('Move mouse to guide hero · fight cute monsters!',W/2,H/2+8);
+    CX.fillStyle='#ff80d0';CX.font='bold 13px Nunito,sans-serif';CX.fillText('Click New Game to start  :-)',W/2,H/2+38);
+  }
+  if(state==='play'&&spcd>0){
+    CX.fillStyle='#3a1060';CX.fillRect(8,H-18,110,8);
+    CX.fillStyle='#b060ff';CX.fillRect(8,H-18,110*(1-spcd/300),8);
+  }
+  CX.restore();
+  requestAnimationFrame(draw);
+}
+
+CV.addEventListener('mousemove',e=>{const r=CV.getBoundingClientRect();mx=e.clientX-r.left;my=e.clientY-r.top;});
+CV.addEventListener('click',doSpell);
+document.getElementById('bng').addEventListener('click',ng);
+document.getElementById('bsp').addEventListener('click',doSpell);
+
+gm();
+requestAnimationFrame(ts=>{lt=ts;requestAnimationFrame(draw);});
+</script>
